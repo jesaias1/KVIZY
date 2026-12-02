@@ -7,6 +7,7 @@ import {
   Cast,
   Check,
   Copy,
+  Languages,
   Maximize2,
   Settings2,
   Tv,
@@ -31,7 +32,8 @@ import {
 import { RoomSettingsSheet } from "@/components/room-settings-sheet";
 import { ANIMAL_AVATARS } from "@/lib/config";
 import { categoryById } from "@/lib/categories";
-import { locale, t } from "@/lib/i18n";
+import { getLang, locale, t } from "@/lib/i18n";
+import { useLang } from "@/components/lang-provider";
 import { playCue } from "@/lib/sound";
 import {
   clearHostSession,
@@ -127,13 +129,16 @@ function questionPayload(state: RoomState, now: number): RoomQuestionPayload {
   };
 }
 
+/** Delte links tager værtens sprog med, så gæster ikke møder dansk. */
+const langParam = () => (getLang() === "en" ? "&lang=en" : "");
+
 const screenContext = (
   code: string,
   settings: RoomSettings,
   quiz?: { title: string; count: number } | null,
 ) => ({
   code,
-  joinUrl: `${window.location.origin}/?rum=${code}`,
+  joinUrl: `${window.location.origin}/?rum=${code}${langParam()}`,
   summary: {
     count: quiz ? quiz.count : settings.count,
     limitSec: settings.limitSec,
@@ -166,7 +171,7 @@ function TvSheet({
     "idle",
   );
   const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const url = `${origin}/?skaerm=${code}`;
+  const url = `${origin}/?skaerm=${code}${langParam()}`;
   const Presentation =
     typeof window !== "undefined"
       ? (window as unknown as { PresentationRequest?: PresentationCtor })
@@ -327,7 +332,7 @@ export function RoomHost({
 
   const joinUrl =
     typeof window !== "undefined" && code
-      ? `${window.location.origin}/?rum=${code}`
+      ? `${window.location.origin}/?rum=${code}${langParam()}`
       : "";
   const screenModel = (now: number): ScreenModel | null =>
     codeRef.current
@@ -341,7 +346,11 @@ export function RoomHost({
     const model = screenModel(Date.now());
     if (!model) return;
     try {
-      conn.send({ t: "screen", model } satisfies HostMessage);
+      conn.send({
+        t: "screen",
+        model,
+        lang: getLang(),
+      } satisfies HostMessage);
     } catch {
       // Skærmen er væk.
     }
@@ -471,6 +480,7 @@ export function RoomHost({
       const me = s.players.find((p) => p.id === message.pid)!;
       send(message.pid, {
         t: "welcome",
+        lang: getLang(),
         you: { id: me.id, name: me.name, avatar: me.avatar },
         players: publicPlayers(s),
       });
@@ -941,6 +951,18 @@ export function RoomHost({
   );
 }
 
+/** Telefoner og skærme skifter til værtens sprog, når de får kontakt. */
+function useFollowHostLang() {
+  const { setLang } = useLang();
+  return useCallback(
+    (hostLang: unknown) => {
+      if ((hostLang === "da" || hostLang === "en") && hostLang !== getLang())
+        setLang(hostLang);
+    },
+    [setLang],
+  );
+}
+
 // ════════════════════════════════════════════════════════════
 // Skærm: et TV eller en anden enhed, der kun viser spillet
 // ════════════════════════════════════════════════════════════
@@ -953,6 +975,7 @@ export function RoomDisplay({
   speak?: boolean;
   onExit: () => void;
 }) {
+  const followLang = useFollowHostLang();
   const [codeInput, setCodeInput] = useState(initialCode);
   const [model, setModel] = useState<ScreenModel | null>(null);
   const [deadline, setDeadline] = useState<number | undefined>();
@@ -1025,6 +1048,7 @@ export function RoomDisplay({
         if (!data || typeof data !== "object") return;
         const message = data as HostMessage;
         if (message.t === "screen" && isScreenModel(message.model)) {
+          followLang(message.lang);
           setStatus("live");
           setModel(message.model);
           setDeadline(
@@ -1043,7 +1067,7 @@ export function RoomDisplay({
     };
     if (peer.open) dial();
     else peer.once("open", dial);
-  }, []);
+  }, [followLang]);
 
   const join = useCallback(
     (raw: string) => {
@@ -1210,6 +1234,8 @@ export function RoomPlayer({
   onExit: () => void;
   onDisplay?: () => void;
 }) {
+  const { lang, setLang } = useLang();
+  const followLang = useFollowHostLang();
   const [resume] = useState(() => (initialCode ? null : readResume()));
   const [view, setView] = useState<PlayerView>(
     resume ? { phase: "connecting" } : { phase: "form" },
@@ -1245,64 +1271,68 @@ export function RoomPlayer({
   }, []);
   useEffect(() => teardown, [teardown]);
 
-  const handleHost = useCallback((message: HostMessage) => {
-    switch (message.t) {
-      case "welcome":
-        attempts.current = 0;
-        setReconnecting(false);
-        setMe(message.you);
-        setRoster(message.players);
-        setView((v) =>
-          v.phase === "connecting" || v.phase === "form"
-            ? { phase: "lobby" }
-            : v,
-        );
-        break;
-      case "lobby":
-        setRoster(message.players);
-        setView((v) =>
-          v.phase === "reveal" || v.phase === "end" ? { phase: "lobby" } : v,
-        );
-        break;
-      case "question":
-        setPicked(null);
-        setView({
-          phase: "question",
-          q: message,
-          deadline: Date.now() + message.remainingMs,
-        });
-        break;
-      case "reveal":
-        setScore(message.you.score);
-        setView({
-          phase: "reveal",
-          correctId: message.correctId,
-          you: message.you,
-          leaders: message.leaders,
-        });
-        if (hapticsRef.current && "vibrate" in navigator)
-          navigator.vibrate(message.you.correct ? [40] : [90, 60, 90]);
-        break;
-      case "end":
-        setScore(message.you.score);
-        setView({
-          phase: "end",
-          standings: message.standings,
-          you: message.you,
-        });
-        break;
-      case "full":
-        activeRef.current = false;
-        clearResume();
-        setView({ phase: "problem", text: t("Rummet er fuldt.") });
-        break;
-      case "closed":
-        activeRef.current = false;
-        clearResume();
-        setView({ phase: "problem", text: t("Værten har lukket rummet.") });
-        break;
-    }
-  }, []);
+  const handleHost = useCallback(
+    (message: HostMessage) => {
+      switch (message.t) {
+        case "welcome":
+          followLang(message.lang);
+          attempts.current = 0;
+          setReconnecting(false);
+          setMe(message.you);
+          setRoster(message.players);
+          setView((v) =>
+            v.phase === "connecting" || v.phase === "form"
+              ? { phase: "lobby" }
+              : v,
+          );
+          break;
+        case "lobby":
+          setRoster(message.players);
+          setView((v) =>
+            v.phase === "reveal" || v.phase === "end" ? { phase: "lobby" } : v,
+          );
+          break;
+        case "question":
+          setPicked(null);
+          setView({
+            phase: "question",
+            q: message,
+            deadline: Date.now() + message.remainingMs,
+          });
+          break;
+        case "reveal":
+          setScore(message.you.score);
+          setView({
+            phase: "reveal",
+            correctId: message.correctId,
+            you: message.you,
+            leaders: message.leaders,
+          });
+          if (hapticsRef.current && "vibrate" in navigator)
+            navigator.vibrate(message.you.correct ? [40] : [90, 60, 90]);
+          break;
+        case "end":
+          setScore(message.you.score);
+          setView({
+            phase: "end",
+            standings: message.standings,
+            you: message.you,
+          });
+          break;
+        case "full":
+          activeRef.current = false;
+          clearResume();
+          setView({ phase: "problem", text: t("Rummet er fuldt.") });
+          break;
+        case "closed":
+          activeRef.current = false;
+          clearResume();
+          setView({ phase: "problem", text: t("Værten har lukket rummet.") });
+          break;
+      }
+    },
+    [followLang],
+  );
 
   const connect = useCallback(async () => {
     const { Peer: PeerCtor } = await import("peerjs");
@@ -1495,6 +1525,16 @@ export function RoomPlayer({
           }}
         >
           <h1 className="text-3xl font-black">{t("Join et rum")}</h1>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="justify-self-start"
+            onClick={() => setLang(lang === "da" ? "en" : "da")}
+          >
+            <Languages aria-hidden="true" />
+            {lang === "da" ? "English" : "Dansk"}
+          </Button>
           <label>
             {t("Rumkode")}
             <input

@@ -496,6 +496,9 @@ export function GameShell() {
       try {
         const params = new URLSearchParams(window.location.search);
         const code = normalizeRoomCode(params.get("rum") ?? "");
+        // Delte rumlinks kan bære værtens sprog med.
+        const linkLang = params.get("lang");
+        if (linkLang === "en" || linkLang === "da") setLang(linkLang);
         const quizCode = customQuizFromHash(window.location.hash);
         if (quizCode) {
           // Et delt link som /#quiz=… åbner en invitation til en egen quiz.
@@ -527,7 +530,7 @@ export function GameShell() {
       setHydrated(true);
     }, 0);
     return () => window.clearTimeout(id);
-  }, [setTheme]);
+  }, [setTheme, setLang]);
   const loadQuestionBank = useCallback(
     async (categoryIds: string[]) => {
       const signature = [...new Set(categoryIds)].sort().join(",");

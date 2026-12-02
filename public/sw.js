@@ -1,4 +1,4 @@
-const CACHE = "kvizy-v54";
+const CACHE = "kvizy-v55";
 const CORE = [
   "/",
   "/manifest.webmanifest",

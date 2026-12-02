@@ -78,7 +78,13 @@ export type RoomQuestionPayload = {
   remainingMs: number;
 };
 export type HostMessage =
-  | { t: "welcome"; you: RoomPublicPlayer; players: RoomPublicPlayer[] }
+  | {
+      t: "welcome";
+      you: RoomPublicPlayer;
+      players: RoomPublicPlayer[];
+      /** Værtens sprog, så telefonen viser det samme som spørgsmålene. */
+      lang?: "da" | "en";
+    }
   | { t: "lobby"; players: RoomPublicPlayer[] }
   | ({ t: "question" } & RoomQuestionPayload)
   | {
@@ -100,7 +106,7 @@ export type HostMessage =
       standings: RoomStanding[];
       you: { rank: number; score: number };
     }
-  | { t: "screen"; model: ScreenModel }
+  | { t: "screen"; model: ScreenModel; lang?: "da" | "en" }
   | { t: "full" }
   | { t: "closed" };
 

@@ -308,3 +308,31 @@ test("egen quiz kan spilles i et rum", async ({ page }, testInfo) => {
     timeout: 30_000,
   });
 });
+
+test("rum: en dansk telefon skifter til engelsk, når værten spiller på engelsk", async ({
+  browser,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "Kører kun én gang.");
+  test.setTimeout(120_000);
+  const reachable = await fetch("https://0.peerjs.com/")
+    .then((r) => r.ok)
+    .catch(() => false);
+  test.skip(!reachable, "Mødeserveren kan ikke nås fra denne maskine.");
+  const host = await (await browser.newContext()).newPage();
+  const phone = await (await browser.newContext()).newPage();
+  await host.goto("/");
+  await host.getByRole("button", { name: "Switch to English" }).click();
+  await host.getByRole("button", { name: /Create room/ }).click();
+  await host.waitForSelector(".room-code span", { timeout: 30_000 });
+  const code = (await host.locator(".room-code span").allTextContents()).join(
+    "",
+  );
+  // Gæsten taster selv koden og har aldrig valgt sprog.
+  await phone.goto("/");
+  await phone.getByRole("button", { name: /Join rum/ }).click();
+  await phone.getByPlaceholder("ABCD").fill(code);
+  await phone.getByRole("button", { name: /^Join/ }).click();
+  await expect(phone.getByText(/You’re in|You're in/)).toBeVisible({
+    timeout: 30_000,
+  });
+});
