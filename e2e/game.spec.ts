@@ -195,28 +195,40 @@ test("rum: en telefon kan joine værten og svare på et spørgsmål", async ({
   await expect(phone.getByText(/Du er nr\./)).toBeVisible();
 });
 
-test("sproget kan skiftes til engelsk og huskes, men ikke midt i et spil", async ({
+test("sproget kan skiftes fra forsiden og menuen, men ikke midt i et spil", async ({
   page,
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Switch to English" }).click();
   await expect(page.getByRole("heading", { name: /Quiz night/ })).toBeVisible();
-  // Før et spil kan sproget skiftes frit tilbage og frem.
-  await page.getByRole("button", { name: "Skift til dansk" }).click();
+  // Menuen har en tydelig vej tilbage til dansk.
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("button", { name: "Skift til dansk" }).last().click();
   await expect(
     page.getByRole("heading", { name: /Quiz-aftenen/ }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Switch to English" }).click();
+  await page.getByRole("button", { name: "Åbn menu" }).click();
+  await page.getByRole("button", { name: "Play in English" }).click();
   await page.getByRole("button", { name: /Quick game/ }).click();
   await expect(page.getByText(/Question 1 of 10/)).toBeVisible();
+  // Midt i et spil er sprogvalget skjult.
   await expect(
     page.getByRole("button", { name: "Skift til dansk" }),
   ).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("heading", { name: /Quiz night/ })).toBeVisible();
-  // Midt i et spil er sprogvalget skjult.
+  // Fra forsiden med et ufærdigt spil skal skiftet bekræftes.
+  await page.getByRole("button", { name: "Skift til dansk" }).click();
+  await page
+    .getByRole("button", { name: "Annuller" })
+    .or(page.getByRole("button", { name: "Cancel" }))
+    .first()
+    .waitFor();
+  await page.getByRole("button", { name: "Skift", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "Skift til dansk" }),
+    page.getByRole("heading", { name: /Quiz-aftenen/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Fortsæt dit spil/ }),
   ).toHaveCount(0);
 });
 

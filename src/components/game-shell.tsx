@@ -61,6 +61,16 @@ import {
 } from "@/components/ui/sheet";
 import { canSpeak, questionSpeech, speak, stopSpeaking } from "@/lib/speech";
 import { ThemeSheet } from "@/components/theme-sheet";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { CustomQuizBuilder, CustomQuizInvite } from "@/components/custom-quiz";
 import {
   customQuizFromHash,
@@ -123,7 +133,7 @@ import { useLang } from "@/components/lang-provider";
 import {
   EN_HIDDEN_CATEGORY_IDS,
   EN_SKIP_IDS,
-  isDanishOnly,
+  isHiddenInEnglish,
 } from "@/lib/i18n/en-skip";
 import {
   ENGLISH_PACK_URL,
@@ -672,7 +682,20 @@ export function GameShell() {
     })();
     return () => controller.abort();
   }, [hydrated]);
-  const switchLang = (next: Lang) => setLang(next);
+  // Sprogskift midt i et påbegyndt spil ville blande to sprog, så spillet
+  // afsluttes først – efter at spilleren har sagt ja.
+  const [pendingLang, setPendingLang] = useState<Lang | null>(null);
+  const switchLang = (next: Lang) => {
+    if (game && !game.completedAt) setPendingLang(next);
+    else setLang(next);
+  };
+  const confirmLang = () => {
+    if (!pendingLang) return;
+    setGame(null);
+    safeRemove(APP_CONFIG.gameKey);
+    setLang(pendingLang);
+    setPendingLang(null);
+  };
   useEffect(() => {
     // Standardnavne som «Spiller 1» skifter sprog med; selvvalgte navne bevares.
     if (!hydrated) return;
@@ -733,7 +756,7 @@ export function GameShell() {
       const bank = await loadQuestionBank(s.categoryIds);
       // Spørgsmål om det danske sprog udelades på engelsk og i Dagens quiz.
       const availableQuestions = english
-        ? bank.filter((question) => !isDanishOnly(question))
+        ? bank.filter((question) => !isHiddenInEnglish(question))
         : options?.daily
           ? bank.filter((question) => !EN_SKIP_IDS.has(question.id))
           : bank;
@@ -992,7 +1015,7 @@ export function GameShell() {
     const english = await ensureEnglish();
     const all = await loadQuestionBank(categoryIds);
     const bank = english
-      ? all.filter((question) => !isDanishOnly(question))
+      ? all.filter((question) => !isHiddenInEnglish(question))
       : all;
     if (bank.length === 0) return [];
     const seenHistory = load<SeenQuestion[]>(APP_CONFIG.seenKey, []);
@@ -1217,7 +1240,7 @@ export function GameShell() {
     const seen = load<SeenQuestion[]>(APP_CONFIG.seenKey, []);
     const replacement = selectReplacementQuestion(
       getLang() === "en"
-        ? questionBank.filter((question) => !isDanishOnly(question))
+        ? questionBank.filter((question) => !isHiddenInEnglish(question))
         : questionBank,
       game.questions,
       game.setup,
@@ -1397,7 +1420,6 @@ export function GameShell() {
       />
     ) : view === "settings" ? (
       <SettingsView
-        langLocked={Boolean(game && !game.completedAt)}
         value={settings}
         lang={lang}
         onLang={switchLang}
@@ -1432,7 +1454,6 @@ export function GameShell() {
     >
       <TopBar
         view={view}
-        langLocked={Boolean(game && !game.completedAt)}
         settings={settings}
         setSettings={setSettings}
         go={go}
@@ -1461,6 +1482,31 @@ export function GameShell() {
       >
         {content}
       </motion.div>
+      <AlertDialog
+        open={pendingLang !== null}
+        onOpenChange={(open) => !open && setPendingLang(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingLang === "en" ? "Switch to English?" : "Skift til dansk?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingLang === "en"
+                ? "Your unfinished game will be ended."
+                : "Dit igangværende spil bliver afsluttet."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>
+              {pendingLang === "en" ? "Cancel" : "Annuller"}
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={confirmLang}>
+              {pendingLang === "en" ? "Switch" : "Skift"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </main>
   );
 }
@@ -1494,7 +1540,6 @@ function LangSwitch({
 
 function TopBar({
   view,
-  langLocked,
   settings,
   setSettings,
   go,
@@ -1502,13 +1547,14 @@ function TopBar({
   onLang,
 }: {
   view: View;
-  langLocked: boolean;
   settings: AppSettings;
   setSettings: (s: AppSettings) => void;
   go: (v: View) => void;
   lang: Lang;
   onLang: (lang: Lang) => void;
 }) {
+  // Sproget kan skiftes overalt undtagen midt i et spil eller et rum.
+  const canSwitchLang = view !== "play" && !view.startsWith("room");
   return (
     <header
       className={`app-topbar ${
@@ -1531,9 +1577,7 @@ function TopBar({
           </button>
         )}
         <div className="flex items-center gap-1">
-          {!langLocked && !view.startsWith("room") && view !== "play" && (
-            <LangSwitch lang={lang} onChange={onLang} />
-          )}
+          {canSwitchLang && <LangSwitch lang={lang} onChange={onLang} />}
           <Button
             size="icon"
             variant="ghost"
@@ -1553,6 +1597,19 @@ function TopBar({
                 <SheetTitle>{t("Menu")}</SheetTitle>
               </SheetHeader>
               <nav className="mt-8 grid gap-2">
+                {canSwitchLang && (
+                  <SheetClose asChild>
+                    <Button
+                      variant="outline"
+                      className="menu-lang justify-start"
+                      lang={lang === "da" ? "en" : "da"}
+                      onClick={() => onLang(lang === "da" ? "en" : "da")}
+                    >
+                      <Languages aria-hidden="true" />
+                      {lang === "da" ? "Play in English" : "Skift til dansk"}
+                    </Button>
+                  </SheetClose>
+                )}
                 <SheetClose asChild>
                   <Button
                     variant="ghost"
@@ -1601,6 +1658,10 @@ function TopBar({
     </header>
   );
 }
+/** Kategorier, der ikke vises i det valgte sprog. */
+const isHiddenCategory = (id: string) =>
+  getLang() === "en" && EN_HIDDEN_CATEGORY_IDS.has(id);
+
 const SHOWCASE = [
   {
     cat: "🚀 Rummet",
@@ -1649,6 +1710,33 @@ const SHOWCASE = [
   },
 ] as const;
 
+// På engelsk spiller man ofte med folk fra andre lande, så de to danske
+// eksempler byttes ud med internationale.
+const SHOWCASE_INTERNATIONAL = [
+  SHOWCASE[0],
+  {
+    cat: "🗺️ Geografi",
+    level: "Let",
+    q: "Hvilken flod løber gennem London?",
+    options: ["Themsen", "Seinen", "Donau", "Rhinen"],
+    correct: 0,
+  },
+  SHOWCASE[2],
+  SHOWCASE[3],
+  {
+    cat: "🎬 Film",
+    level: "Almindelig",
+    q: "Hvem instruerede «Titanic» fra 1997?",
+    options: [
+      "Steven Spielberg",
+      "James Cameron",
+      "Ridley Scott",
+      "Peter Jackson",
+    ],
+    correct: 1,
+  },
+] as const;
+
 /** Et lille, selvspillende spørgsmål, der viser spilfølelsen på forsiden. */
 function QuizShowcase({ reducedMotion }: { reducedMotion: boolean }) {
   const [index, setIndex] = useState(0);
@@ -1660,7 +1748,8 @@ function QuizShowcase({ reducedMotion }: { reducedMotion: boolean }) {
     );
     return () => window.clearInterval(id);
   }, [reducedMotion]);
-  const item = SHOWCASE[index];
+  const slides = getLang() === "en" ? SHOWCASE_INTERNATIONAL : SHOWCASE;
+  const item = slides[index % slides.length];
   return (
     <div className="showcase" aria-hidden="true">
       <span className="float-chip a">
@@ -1702,11 +1791,9 @@ function QuizShowcase({ reducedMotion }: { reducedMotion: boolean }) {
 
 /** To rækker kategorier, der glider forbi i hver sin retning. */
 function CategoryTicker() {
-  const half = Math.ceil(DEFAULT_CATEGORIES.length / 2);
-  const rows = [
-    DEFAULT_CATEGORIES.slice(0, half),
-    DEFAULT_CATEGORIES.slice(half),
-  ];
+  const shown = DEFAULT_CATEGORIES.filter((c) => !isHiddenCategory(c.id));
+  const half = Math.ceil(shown.length / 2);
+  const rows = [shown.slice(0, half), shown.slice(half)];
   return (
     <div className="ticker" aria-hidden="true">
       {rows.map((row, r) => (
@@ -1948,7 +2035,7 @@ function Home({
           <dd>{t("spørgsmål")}</dd>
         </div>
         <div>
-          <dt>65</dt>
+          <dt>{CATEGORIES.filter((c) => !isHiddenCategory(c.id)).length}</dt>
           <dd>{t("kategorier")}</dd>
         </div>
         <div>
@@ -2267,7 +2354,9 @@ function Setup({
               onClick={() =>
                 setSetup({
                   ...setup,
-                  categoryIds: shuffle(DEFAULT_CATEGORIES)
+                  categoryIds: shuffle(
+                    DEFAULT_CATEGORIES.filter((c) => !hidden(c.id)),
+                  )
                     .slice(0, 8)
                     .map((c) => c.id),
                 })
@@ -2285,15 +2374,17 @@ function Setup({
                 </Button>
               }
             />
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                setSetup({ ...setup, categoryIds: DANISH_CATEGORY_IDS })
-              }
-            >
-              {t("Kun dansk")}
-            </Button>
+            {getLang() !== "en" && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setSetup({ ...setup, categoryIds: DANISH_CATEGORY_IDS })
+                }
+              >
+                {t("Kun dansk")}
+              </Button>
+            )}
           </div>
           <div className="relative mb-4">
             <Search className="absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
@@ -4224,7 +4315,6 @@ function Help({
   );
 }
 function SettingsView({
-  langLocked,
   value,
   lang,
   onLang,
@@ -4233,7 +4323,6 @@ function SettingsView({
   onRestore,
   go,
 }: {
-  langLocked: boolean;
   value: AppSettings;
   lang: Lang;
   onLang: (lang: Lang) => void;
@@ -4335,12 +4424,10 @@ function SettingsView({
               />
             </div>
           ))}
-          {!langLocked && (
-            <div className="flex min-h-16 items-center justify-between p-3">
-              <Label>{t("Sprog")}</Label>
-              <LangSwitch lang={lang} onChange={onLang} />
-            </div>
-          )}
+          <div className="flex min-h-16 items-center justify-between p-3">
+            <Label>{t("Sprog")}</Label>
+            <LangSwitch lang={lang} onChange={onLang} />
+          </div>
           <div className="flex min-h-16 items-center justify-between p-3">
             <Label>{t("Lyst tema")}</Label>
             <Switch

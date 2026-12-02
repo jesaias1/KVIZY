@@ -121,7 +121,7 @@ export const EN: Record<string, string> = {
   "Join rum": "Join room",
   "Rekord: {correct} af {total}": "Record: {correct} of {total}",
   "{n} spil spillet": "{n} games played",
-  "2.000+": "2,000+",
+  "2.000+": "1,700+",
   spørgsmål: "questions",
   kategorier: "categories",
   spillere: "players",
@@ -728,4 +728,13 @@ export const EN: Record<string, string> = {
     "Custom quiz: {title} · {count} questions · {sec} sec.",
   "Egen quiz: {title} · {count} spørgsmål · ingen tidsgrænse":
     "Custom quiz: {title} · {count} questions · no time limit",
+  "🗺️ Geografi": "🗺️ Geography",
+  "Hvilken flod løber gennem London?": "Which river flows through London?",
+  Themsen: "The Thames",
+  Seinen: "The Seine",
+  Donau: "The Danube",
+  Rhinen: "The Rhine",
+  "🎬 Film": "🎬 Film",
+  "Hvem instruerede «Titanic» fra 1997?":
+    "Who directed the 1997 film “Titanic”?",
 };

@@ -1,3 +1,5 @@
+import { EN_EXCLUDE_IDS } from "./en-exclude";
+
 // Spørgsmål, der handler om det danske sprog og derfor ikke kan stilles på
 // engelsk. De udelades i engelsk tilstand og i Dagens quiz på begge sprog.
 export const EN_SKIP_IDS: ReadonlySet<string> = new Set([
@@ -20,8 +22,8 @@ export const EN_SKIP_IDS: ReadonlySet<string> = new Set([
   "variety-117",
 ]);
 
-// Danske kategorier giver ikke mening på engelsk (danske film, politik, musik …)
-// og skjules og udelades derfor, når engelsk er valgt.
+// Danske og nordiske kategorier giver ikke mening i et internationalt selskab og
+// skjules og udelades derfor, når engelsk er valgt.
 export const EN_HIDDEN_CATEGORY_IDS: ReadonlySet<string> = new Set([
   "cat-2",
   "cat-3",
@@ -30,26 +32,18 @@ export const EN_HIDDEN_CATEGORY_IDS: ReadonlySet<string> = new Set([
   "cat-20",
   "cat-22",
   "cat-26",
+  "cat-29",
+  "cat-30",
+  "cat-41",
 ]);
 
-// Spørgsmål i øvrige kategorier, der handler om Danmark i selve spørgsmålet
-// eller svarmulighederne (forklaringen tæller ikke med).
-const DANISH_TOPIC =
-  /danmark|dansk|dansker|københavn|aarhus|århus|odense|aalborg|jylland|sjælland|bornholm|færø|grønland|folketing|tv ?2|matador|tivoli|carlsberg|tuborg|vestas|ørsted|novo nordisk|maersk|mærsk|nationalbank|rigsdaler|kroner?\b|dronning|kong (frederik|christian)|superliga|brøndby|olsen-banden|kim larsen|h\.c\. andersen|kierkegaard|\bnetto\b|\blego\b|smørrebrød|julefrokost|fastelavn|sankt hans|dannebrog/i;
+type Skippable = { id: string; categoryId: string };
 
-const DANISH_ABBREVIATIONS = /(DR|FCK)/;
-
-type Skippable = {
-  id: string;
-  categoryId: string;
-  prompt: string;
-  options: { text: string }[];
-};
-
-/** Engelsk tilstand udelader spørgsmål, der kun giver mening for danskere. */
-export function isDanishOnly(question: Skippable) {
-  if (EN_SKIP_IDS.has(question.id)) return true;
-  if (EN_HIDDEN_CATEGORY_IDS.has(question.categoryId)) return true;
-  const text = `${question.prompt} ${question.options.map((o) => o.text).join(" ")}`;
-  return DANISH_TOPIC.test(text) || DANISH_ABBREVIATIONS.test(text);
+/** Udeladt i engelsk tilstand: sprogspørgsmål, danske emner og gennemgåede id'er. */
+export function isHiddenInEnglish(question: Skippable) {
+  return (
+    EN_SKIP_IDS.has(question.id) ||
+    EN_EXCLUDE_IDS.has(question.id) ||
+    EN_HIDDEN_CATEGORY_IDS.has(question.categoryId)
+  );
 }
